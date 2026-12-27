@@ -1,0 +1,13 @@
+build/
+.gradle/
+out/
+run*/
+bin/
+.idea/
+*.log
+__pycache__/
+cls/
+tcls/
+*.png
+!res/**/*.png
+cp.txt

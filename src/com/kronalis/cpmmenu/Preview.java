@@ -1,0 +1,161 @@
+package com.kronalis.cpmmenu;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import com.tom.cpl.gui.Frame;
+import com.tom.cpl.gui.MouseEvent;
+import com.tom.cpl.math.MatrixStack;
+import com.tom.cpl.render.VBuffers;
+import com.tom.cpm.shared.MinecraftClientAccess;
+import com.tom.cpm.shared.animation.AnimationEngine;
+import com.tom.cpm.shared.animation.AnimationEngine.AnimationMode;
+import com.tom.cpm.shared.animation.AnimationRegistry;
+import com.tom.cpm.shared.animation.AnimationState;
+import com.tom.cpm.shared.animation.AnimationTrigger;
+import com.tom.cpm.shared.animation.CustomPose;
+import com.tom.cpm.shared.animation.IAnimation;
+import com.tom.cpm.shared.animation.VanillaPose;
+import com.tom.cpm.shared.definition.ModelDefinition;
+import com.tom.cpm.shared.definition.ModelDefinition.ModelLoadingState;
+import com.tom.cpm.shared.gui.ViewportCamera;
+import com.tom.cpm.shared.gui.panel.ViewportPanelBase3d;
+import com.tom.cpm.shared.parts.anim.menu.AbstractGestureButtonData;
+import com.tom.cpm.shared.parts.anim.menu.BoolParameterToggleButtonData;
+import com.tom.cpm.shared.parts.anim.menu.CustomPoseGestureButtonData;
+import com.tom.cpm.shared.parts.anim.menu.DropdownButtonData;
+import com.tom.cpm.shared.parts.anim.menu.LegacyDropdownButtonData;
+import com.tom.cpm.shared.parts.anim.menu.ValueParameterButtonData;
+
+/** Boneco ao lado do menu. Toca so a fase principal (sem Setup e sem Finish) e nao muda nada no jogador. */
+public class Preview extends ViewportPanelBase3d {
+	private final ViewportCamera camera;
+	private final ModelDefinition def;
+	private AbstractGestureButtonData target;
+	private long start = System.currentTimeMillis();
+
+	public Preview(Frame frm, ModelDefinition def, ViewportCamera camera) {
+		super(frm);
+		this.def = def;
+		this.camera = camera;
+	}
+
+	public void show(AbstractGestureButtonData d) {
+		if (d != target) {
+			target = d;
+			start = System.currentTimeMillis();
+		}
+	}
+
+	@Override
+	public ViewportCamera getCamera() {
+		return camera;
+	}
+
+	@Override
+	protected ModelDefinition getDefinition() {
+		return def;
+	}
+
+	@Override
+	public void render(MatrixStack stack, VBuffers buf, float partialTicks) {
+		if (def.getResolveState() == ModelLoadingState.LOADED) renderModel(stack, buf, partialTicks);
+	}
+
+	@Override
+	public void draw(MouseEvent event, float partialTicks) {
+		super.draw(event, partialTicks);
+		String n = target == null ? "Passe o mouse" : target.getName();
+		while (n.length() > 1 && gui.textWidth(n) > bounds.w - 6) n = n.substring(0, n.length() - 1);
+		gui.drawText(bounds.x + 3, bounds.y + bounds.h - 10, n, Theme.TEXT);
+		gui.drawRectangle(bounds.x, bounds.y, bounds.w, bounds.h, Theme.EDGE);
+		Theme.corners(gui, bounds.x - 1, bounds.y - 1, bounds.w + 2, bounds.h + 2, Theme.ACCENT);
+	}
+
+	@Override
+	protected void preRender(MatrixStack stack, VBuffers buf) {
+		try {
+			animate(System.currentTimeMillis() - start);
+		} catch (Exception e) {
+			def.resetAnimationPos();
+			target = null;
+			System.err.println("[KronalisCpmMenu] previa falhou: " + e);
+		}
+	}
+
+	private void animate(long time) throws ReflectiveOperationException {
+		AnimationRegistry reg = def.getAnimations();
+		AnimationEngine engine = MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine();
+		AnimationState state = new AnimationState(AnimationMode.GUI);
+		byte[] data = reg.getParams().createSyncParams();
+		for (int i = 0; i < data.length; i++) data[i] = engine.getGestureValue(i);
+		VanillaPose main = VanillaPose.STANDING;
+		CustomPose custom = null;
+		if (target instanceof BoolParameterToggleButtonData) {
+			BoolParameterToggleButtonData b = (BoolParameterToggleButtonData) target;
+			set(data, b.parameter, data.length > b.parameter ? data[b.parameter] | b.mask : 0);
+		} else if (target instanceof CustomPoseGestureButtonData) {
+			CustomPoseGestureButtonData b = (CustomPoseGestureButtonData) target;
+			if (b.isPose()) {
+				set(data, 0, b.id);
+				custom = reg.getCustomPoses().get(b.getName());
+			} else {
+				set(data, 1, b.id);
+				state.encodedState = b.gid;
+			}
+		} else if (target instanceof DropdownButtonData) {
+			DropdownButtonData b = (DropdownButtonData) target;
+			// passa pelas opcoes, uma a cada 1,5 s (a primeira e "nenhuma")
+			int n = b.opts.size();
+			if (n > 1) set(data, b.parameter, 1 + (int) ((time / 1500) % (n - 1)));
+		} else if (target instanceof LegacyDropdownButtonData) {
+			List<Integer> ps = new ArrayList<>(((LegacyDropdownButtonData) target).parameters.values());
+			ps.removeIf(v -> v < 0);
+			if (!ps.isEmpty()) {
+				for (int v : ps) set(data, v, 0);
+				set(data, ps.get((int) ((time / 1500) % ps.size())), 1);
+			}
+		} else if (target instanceof ValueParameterButtonData) {
+			ValueParameterButtonData b = (ValueParameterButtonData) target;
+			float k = (time % 4000) / 2000f;
+			set(data, b.parameter, (int) ((k > 1 ? 2 - k : k) * b.maxValue));
+		}
+		state.gestureData = data;
+
+		List<AnimationTrigger> triggers = new ArrayList<>(reg.getPoseAnimations(VanillaPose.GLOBAL));
+		triggers.addAll(custom != null ? reg.getPoseAnimations(custom) : reg.getPoseAnimations(main));
+		List<Object[]> playing = new ArrayList<>();
+		for (AnimationTrigger t : triggers) {
+			if (!t.canPlay(state, AnimationMode.GUI)) continue;
+			for (IAnimation a : t.animations) {
+				IAnimation main_ = mainStage(a);
+				if (main_ != null) playing.add(new Object[] {main_, t});
+			}
+		}
+		playing.sort(Comparator.comparingInt(o -> ((IAnimation) o[0]).getPriority(AnimationMode.GUI)));
+		def.resetAnimationPos();
+		for (Object[] o : playing) {
+			IAnimation a = (IAnimation) o[0];
+			a.animate(state, ((AnimationTrigger) o[1]).getTime(state, time), def, AnimationMode.GUI);
+		}
+	}
+
+	private static void set(byte[] data, int i, int v) {
+		if (i >= 0 && i < data.length) data[i] = (byte) v;
+	}
+
+	/** Animacoes com fases vem embrulhadas; devolve so a parte "Animacao" (PLAY). */
+	static IAnimation mainStage(IAnimation a) throws ReflectiveOperationException {
+		if (!a.getClass().getName().equals("com.tom.cpm.shared.animation.StagedAnimation$Anim")) return a;
+		if (!"PLAY".equals(String.valueOf(field(a, "stage")))) return null;
+		return mainStage((IAnimation) field(a, "parent"));
+	}
+
+	private static Object field(Object o, String name) throws ReflectiveOperationException {
+		Field f = o.getClass().getDeclaredField(name);
+		f.setAccessible(true);
+		return f.get(o);
+	}
+}

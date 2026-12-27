@@ -1,0 +1,7 @@
+{
+  "required": false,
+  "package": "com.kronalis.cpmmenu.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["GestureGuiMixin", "ModelsGuiMixin", "ModelsPanelMixin", "FrameMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
