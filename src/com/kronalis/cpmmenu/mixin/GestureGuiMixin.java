@@ -51,6 +51,11 @@ public abstract class GestureGuiMixin {
 		if (kronalis$menu != null) kronalis$menu.afterDraw();
 	}
 
+	@Inject(method = "tick()V", at = @At("HEAD"), remap = false)
+	private void kronalis$scale(CallbackInfo ci) {
+		if (kronalis$menu != null) kronalis$menu.tick();
+	}
+
 	@Inject(method = "valueChanged", at = @At("HEAD"), remap = false)
 	private void kronalis$saveProperties(CallbackInfo ci) {
 		if (kronalis$menu != null) kronalis$menu.saveProperties(def);

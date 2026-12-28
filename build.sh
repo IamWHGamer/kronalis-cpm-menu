@@ -6,4 +6,4 @@ CP="$(cat "${CLASSPATH_FILE:-cp.txt}")"
 rm -rf build && mkdir -p build/classes
 javac --release 21 -encoding utf-8 -proc:none -implicit:none -cp "$CP" -sourcepath "$CPM_SRC" -d build/classes $(find src -name '*.java')
 cp -r res/. build/classes/
-jar cf build/kronalis-cpm-menu-1.0.0.jar -C build/classes .
+jar cf build/kronalis-cpm-menu-1.0.3.jar -C build/classes .

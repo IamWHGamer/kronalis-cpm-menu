@@ -1,6 +1,7 @@
 package com.kronalis.cpmmenu;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -78,7 +79,7 @@ public class Preview extends ViewportPanelBase3d {
 	protected void preRender(MatrixStack stack, VBuffers buf) {
 		try {
 			animate(System.currentTimeMillis() - start);
-		} catch (Exception e) {
+		} catch (Exception | LinkageError e) {
 			def.resetAnimationPos();
 			target = null;
 			System.err.println("[KronalisCpmMenu] previa falhou: " + e);
@@ -88,7 +89,7 @@ public class Preview extends ViewportPanelBase3d {
 	private void animate(long time) throws ReflectiveOperationException {
 		AnimationRegistry reg = def.getAnimations();
 		AnimationEngine engine = MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine();
-		AnimationState state = new AnimationState(AnimationMode.GUI);
+		AnimationState state = newState();
 		byte[] data = reg.getParams().createSyncParams();
 		for (int i = 0; i < data.length; i++) data[i] = engine.getGestureValue(i);
 		VanillaPose main = VanillaPose.STANDING;
@@ -128,7 +129,7 @@ public class Preview extends ViewportPanelBase3d {
 		triggers.addAll(custom != null ? reg.getPoseAnimations(custom) : reg.getPoseAnimations(main));
 		List<Object[]> playing = new ArrayList<>();
 		for (AnimationTrigger t : triggers) {
-			if (!t.canPlay(state, AnimationMode.GUI)) continue;
+			if (!canPlay(t, state)) continue;
 			for (IAnimation a : t.animations) {
 				IAnimation main_ = mainStage(a);
 				if (main_ != null) playing.add(new Object[] {main_, t});
@@ -138,7 +139,45 @@ public class Preview extends ViewportPanelBase3d {
 		def.resetAnimationPos();
 		for (Object[] o : playing) {
 			IAnimation a = (IAnimation) o[0];
-			a.animate(state, ((AnimationTrigger) o[1]).getTime(state, time), def, AnimationMode.GUI);
+			play(a, state, ((AnimationTrigger) o[1]).getTime(state, time));
+		}
+	}
+
+	// O CPM mudou estas três funções na 0.6.26. Por reflexão o menu funciona nas versões antigas e novas.
+	private static AnimationState newState() throws ReflectiveOperationException {
+		try {
+			return AnimationState.class.getConstructor(AnimationMode.class).newInstance(AnimationMode.GUI);
+		} catch (NoSuchMethodException old) {
+			AnimationState state = AnimationState.class.getConstructor().newInstance();
+			state.animationMode = AnimationMode.GUI;
+			return state;
+		}
+	}
+
+	private static boolean canPlay(AnimationTrigger t, AnimationState state) throws ReflectiveOperationException {
+		for (Method m : AnimationTrigger.class.getMethods())
+			if (m.getName().equals("canPlay") && m.getParameterCount() == 2 && m.getParameterTypes()[0] == AnimationState.class)
+				return (Boolean) m.invoke(t, state, AnimationMode.GUI);
+		// CPM antigo: canPlay pede um jogador, então a mesma regra é conferida aqui
+		String type = t.getClass().getName();
+		if (type.endsWith("$LayerTrigger")) {
+			int id = (Integer) field(t, "id"), mask = (Integer) field(t, "mask");
+			byte v = id < state.gestureData.length ? state.gestureData[id] : 0;
+			return (Boolean) field(t, "bitmask") ? (v & mask) == mask : v == mask;
+		}
+		if (type.endsWith("$GestureTrigger")) {
+			int value = (Integer) field(t, "value"), gid = (Integer) field(t, "gid");
+			return (state.gestureData.length > 1 && value != 0 && state.gestureData[1] == (byte) value) || (gid != -1 && state.encodedState == gid);
+		}
+		return true;
+	}
+
+	private void play(IAnimation a, AnimationState state, long time) throws ReflectiveOperationException {
+		for (Method m : IAnimation.class.getMethods()) {
+			if (!m.getName().equals("animate")) continue;
+			if (m.getParameterCount() == 4) m.invoke(a, state, time, def, AnimationMode.GUI);
+			else m.invoke(a, time, def, AnimationMode.GUI);
+			return;
 		}
 	}
 

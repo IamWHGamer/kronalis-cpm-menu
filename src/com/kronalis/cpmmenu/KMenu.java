@@ -54,6 +54,10 @@ public class KMenu {
 	private List<IGestureButton> buttons;
 	private final ViewportCamera camera = new ViewportCamera();
 	private boolean cameraSet;
+	private int screenW, screenH;
+	/** janela pequena: os blocos soltos nao cabem, entao o menu se reorganiza sozinho */
+	private boolean compact, options;
+	private final Scaler scaler = new Scaler();
 	Preview preview;
 	private AbstractGestureButtonData selected, hovered;
 	private final Map<String, Integer> scroll = new LinkedHashMap<>();
@@ -75,34 +79,33 @@ public class KMenu {
 		this.buttons = buttons;
 		this.preview = null;
 		int w = p.getBounds().w, h = p.getBounds().h;
-		if (layout == null) layout = Layout.load(w, h);
+		if (layout == null || w != screenW || h != screenH) {
+			if (editing) layout.save();
+			layout = Layout.load(w, h);   // as posicoes padrao dependem do tamanho da janela
+			screenW = w;
+			screenH = h;
+			cameraSet = false;
+		}
 		Theme.set(layout.theme);
 		ServerStatus status = MinecraftClientAccess.get().getServerSideStatus();
 		if (!layout.enabled || def == null || def.getResolveState() != ModelLoadingState.LOADED
 				|| status == ServerStatus.OFFLINE || status == ServerStatus.UNAVAILABLE) return false;
 		buttons.clear();
 
-		if (layout.showPreview) {
-			preview = new Preview(frame, def, camera);
-			preview.setBackgroundColor(Theme.DEEP);
-			if (!cameraSet) {
-				camera.camDist = Math.max(32, layout.previewH / 2.6f);
-				cameraSet = true;
-			}
-			preview.setBounds(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
-			preview.show(selected);
-		}
-
 		Map<String, AbstractGestureButtonData> actions = actions();
 		Set<String> props = new LinkedHashSet<>();
 		actions.forEach((k, v) -> { if (v.isProperty()) props.add(k); });
 		List<List<String>> lists = layout.resolve(new ArrayList<>(actions.keySet()), props);
+		if (!editing) scaler.plan(gui, w, h, (sw, sh) -> fitsAt(sw, sh, actions, props));
+		compact = !fits(lists, w, h);
+		if (compact) editing = false;
+		else if (layout.showPreview) makePreview(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
 
 		p.addElement(new GuiElement(gui) {
 			@Override
 			public void draw(MouseEvent event, float partialTicks) {
 				gui.drawBox(0, 0, w, h, 0x6607050E);
-				if (!editing) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
+				if (!editing && !compact) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
 			}
 		}.setBounds(new Box(0, 0, w, h)));
 
@@ -113,6 +116,11 @@ public class KMenu {
 		}
 
 		scrollers.clear();
+		if (compact) {
+			buildCompact(p, lists, actions, w, h, status);
+			this.buttons.forEach(IGestureButton::updateKeybinds);
+			return true;
+		}
 		for (int i = 0; i < layout.sections.size(); i++) buildSection(p, layout.sections.get(i), lists.get(i), actions, w, h);
 		if (preview != null) p.addElement(preview);
 		buildTools(p, w, h, status);
@@ -164,28 +172,7 @@ public class KMenu {
 		int n = 0;
 		for (String k : ids) {
 			AbstractGestureButtonData d = actions.get(k);
-			GuiElement e = GestureGuiButtons.make(frame, d);
-			if (e == null) continue;
-			Panel tile = new Panel(gui) {
-				@Override
-				public void draw(MouseEvent event, float partialTicks) {
-					if (event.isHovered(bounds)) hover(d);
-					super.draw(event, partialTicks);
-					// o controle do CPM continua cuidando do clique e das teclas; por cima vai o visual novo
-					card(d, bounds, event.isHovered(bounds));
-				}
-
-				@Override
-				public void mouseClick(MouseEvent event) {
-					if (event.isHovered(bounds)) selected = d;
-					super.mouseClick(event);
-				}
-			};
-			tile.setBounds(new Box((n % s.cols) * (s.width + GAP), (n / s.cols) * (TILE_H + GAP), s.width, TILE_H));
-			e.setBounds(new Box(0, 0, s.width, TILE_H));
-			tile.addElement(e);
-			inner.addElement(tile);
-			buttons.add((IGestureButton) e);
+			if (!tile(inner, d, (n % s.cols) * (s.width + GAP), (n / s.cols) * (TILE_H + GAP), s.width)) continue;
 			n++;
 		}
 		ScrollPanel scp = new ScrollPanel(gui);
@@ -196,6 +183,229 @@ public class KMenu {
 		scrollers.put(s.title, scp);
 		box.addElement(scp);
 		p.addElement(box);
+	}
+
+	private boolean tile(Panel inner, AbstractGestureButtonData d, int x, int y, int tw) {
+		GuiElement e = GestureGuiButtons.make(frame, d);
+		if (e == null) return false;
+		Panel tile = new Panel(gui) {
+			@Override
+			public void draw(MouseEvent event, float partialTicks) {
+				if (event.isHovered(bounds)) hover(d);
+				super.draw(event, partialTicks);
+				// o controle do CPM continua cuidando do clique e das teclas; por cima vai o visual novo
+				card(d, bounds, event.isHovered(bounds));
+			}
+
+			@Override
+			public void mouseClick(MouseEvent event) {
+				if (event.isHovered(bounds)) selected = d;
+				super.mouseClick(event);
+			}
+		};
+		tile.setBounds(new Box(x, y, tw, TILE_H));
+		e.setBounds(new Box(0, 0, tw, TILE_H));
+		tile.addElement(e);
+		inner.addElement(tile);
+		buttons.add((IGestureButton) e);
+		return true;
+	}
+
+	private void makePreview(Box b) {
+		preview = new Preview(frame, def, camera);
+		preview.setBackgroundColor(Theme.DEEP);
+		if (!cameraSet) {
+			camera.camDist = Math.max(32, b.h / 2.6f);
+			cameraSet = true;
+		}
+		preview.setBounds(b);
+		preview.show(selected);
+	}
+
+	/** O menu normal caberia numa tela deste tamanho? */
+	private boolean fitsAt(int w, int h, Map<String, AbstractGestureButtonData> actions, Set<String> props) {
+		Layout current = layout;
+		layout = Layout.load(w, h, current);
+		try {
+			return fits(layout.resolve(new ArrayList<>(actions.keySet()), props), w, h);
+		} finally {
+			layout = current;
+		}
+	}
+
+	public void tick() {
+		scaler.apply(gui);
+	}
+
+	/** Os blocos do menu solto cabem na tela sem um passar por cima do outro? */
+	private boolean fits(List<List<String>> lists, int w, int h) {
+		List<Box> boxes = new ArrayList<>();
+		if (w < TOOLS_W || h < SIDE_H + TOOLS_H) return false;
+		if (layout.showPreview) boxes.add(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
+		boxes.add(clamp(layout.tools, TOOLS_W, TOOLS_H, w, h));
+		boxes.add(clamp(layout.side, SIDE_W, SIDE_H, w, h));
+		boxes.add(clamp(layout.models, MODELS_W, TestIngameManager.isTesting() ? MODELS_H : 32, w, h));
+		boxes.add(clamp(layout.bindings, BIND_W, BIND_H, w, h));
+		for (int i = 0; i < layout.sections.size(); i++) {
+			Layout.Section s = layout.sections.get(i);
+			if (lists.get(i).isEmpty()) continue;
+			int sw = sectionWidth(s), sh = sectionHeight(s, lists.get(i).size());
+			if (sw > w || sh > h) return false;
+			boxes.add(clamp(s, sw, sh, w, h));
+		}
+		for (int i = 0; i < boxes.size(); i++) for (int j = i + 1; j < boxes.size(); j++) if (overlap(boxes.get(i), boxes.get(j))) return false;
+		return true;
+	}
+
+	static boolean overlap(Box a, Box b) {
+		return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 6 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 6;
+	}
+
+	/** Janela pequena: barra em cima, barra embaixo, listas roladas no meio e a previa ao lado se couber. */
+	private void buildCompact(Panel p, List<List<String>> lists, Map<String, AbstractGestureButtonData> actions, int w, int h, ServerStatus status) {
+		int third = (w - 8 - 2 * GAP) / 3, x2 = 4 + third + GAP, x3 = x2 + third + GAP, last = w - 4 - x3;
+		button(p, gui.i18nFormat("button.cpm.anim_reset_gesture"), 4, 3, third, this::resetGesture);
+		button(p, gui.i18nFormat("button.cpm.anim_reset_pose"), x2, 3, third, this::resetPose);
+		namesSwitch(p, x3, 3, last);
+		modelsButton(p, status, 4, h - 23, third);
+		button(p, gui.i18nFormat("button.cpm.bindingAndInfo"), x2, h - 23, third, this::openBindings);
+		button(p, options ? "Anima\u00e7\u00f5es" : "Op\u00e7\u00f5es", x3, h - 23, last, () -> { options = !options; dirty = true; });
+
+		int top = 26, mh = h - top - 26;
+		int pw = layout.showPreview && w >= 320 ? Math.max(84, Math.min(layout.previewW, w / 4)) : 0;
+		int aw = w - 8 - (pw > 0 ? pw + GAP : 0);
+		int iw = aw - 2 * PAD - 4;
+
+		Panel inner = new Panel(gui);
+		int y = 0;
+		if (options) {
+			y = buildOptions(inner, status, iw);
+		} else {
+			int cols = Math.max(1, (iw + GAP) / (100 + GAP)), tw = (iw - (cols - 1) * GAP) / cols;
+			for (int i = 0; i < layout.sections.size(); i++) {
+				List<String> ids = lists.get(i);
+				if (ids.isEmpty()) continue;
+				String title = layout.sections.get(i).title;
+				inner.addElement(new GuiElement(gui) {
+					@Override
+					public void draw(MouseEvent event, float partialTicks) {
+						boolean art = Theme.icon(gui, layout.icon, bounds.x + 1, bounds.y);
+						gui.drawText(bounds.x + (art ? 16 : 2), bounds.y + 2, Theme.cut(gui, title, bounds.w - 18), Theme.TEXT);
+					}
+				}.setBounds(new Box(0, y, iw, 12)));
+				y += 14;
+				int n = 0;
+				for (String k : ids) if (tile(inner, actions.get(k), (n % cols) * (tw + GAP), y + (n / cols) * (TILE_H + GAP), tw)) n++;
+				y += (n + cols - 1) / cols * (TILE_H + GAP) + 2;
+			}
+		}
+		inner.setBounds(new Box(0, 0, iw + 2, Math.max(y, 1)));
+
+		Panel box = new Panel(gui) {
+			@Override
+			public void draw(MouseEvent event, float partialTicks) {
+				Theme.window(gui, bounds.x, bounds.y, bounds.w, bounds.h);
+				super.draw(event, partialTicks);
+			}
+		};
+		box.setBounds(new Box(4, top, aw, mh));
+		ScrollPanel scp = new ScrollPanel(gui);
+		scp.setBounds(new Box(PAD, PAD, aw - PAD - 3, mh - 2 * PAD));
+		scp.setDisplay(inner);
+		String key = options ? "\0options" : "\0lists";
+		Integer old = scroll.get(key);
+		if (old != null) scp.setScrollY(old);
+		scrollers.put(key, scp);
+		box.addElement(scp);
+		p.addElement(box);
+		if (pw > 0) {
+			makePreview(new Box(w - 4 - pw, top, pw, mh));
+			p.addElement(preview);
+		}
+	}
+
+	private int buildOptions(Panel p, ServerStatus status, int iw) {
+		int cols = iw >= 290 ? 2 : 1, bw = (iw - (cols - 1) * GAP) / cols;
+		int[] n = {0};
+		java.util.function.Supplier<int[]> next = () -> {
+			int[] at = {(n[0] % cols) * (bw + GAP), (n[0] / cols) * 22};
+			n[0]++;
+			return at;
+		};
+		int[] at = next.get();
+		propertiesButton(p, status, at[0], at[1], bw);
+		at = next.get();
+		button(p, gui.i18nFormat("button.cpm.safetySettings"), at[0], at[1], bw, () -> MinecraftClientAccess.get().openGui(SettingsGui::safetySettings));
+		at = next.get();
+		button(p, gui.i18nFormat("button.cpm.socialMenu"), at[0], at[1], bw, () -> MinecraftClientAccess.get().openGui(SocialGui::new));
+		at = next.get();
+		button(p, gui.i18nFormat("button.cpm.reload_models"), at[0], at[1], bw, MinecraftClientAccess.get().getDefinitionLoader()::clearCache);
+		at = next.get();
+		renderSwitch(p, at[0], at[1], bw);
+		at = next.get();
+		Button edit = button(p, "Editar menu", at[0], at[1], bw, () -> {});
+		edit.setEnabled(false);
+		edit.setTooltip(new Tooltip(frame, "Aumente a janela para editar o menu"));
+		if (TestIngameManager.isTesting()) {
+			at = next.get();
+			button(p, gui.i18nFormat("button.cpm.open_editor"), at[0], at[1], bw, () -> MinecraftClientAccess.get().openGui(EditorGui::new));
+			at = next.get();
+			button(p, gui.i18nFormat("button.cpm.effect.setFpHandPos"), at[0], at[1], bw, () -> MinecraftClientAccess.get().openGui(FirstPersonHandPosGui::new));
+		}
+		return (n[0] + cols - 1) / cols * 22;
+	}
+
+	private void resetGesture() {
+		MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine().clearGesture(def);
+		dirty = true;
+	}
+
+	private void resetPose() {
+		MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine().clearCustomPose(def);
+		dirty = true;
+	}
+
+	private void namesSwitch(Panel p, int x, int y, int w) {
+		Checkbox names = new Controls.KSwitch(gui, gui.i18nFormat("button.cpm.render_name"));
+		names.setBounds(new Box(x, y, w, 20));
+		names.setSelected(Player.isEnableNames());
+		names.setAction(() -> {
+			boolean v = !names.isSelected();
+			names.setSelected(v);
+			Player.setEnableNames(v);
+		});
+		p.addElement(names);
+	}
+
+	private void renderSwitch(Panel p, int x, int y, int w) {
+		String k = "";
+		for (com.tom.cpl.gui.IKeybind kb : Keys.all()) if (kb.getName().startsWith("renderToggle")) k = kb.getBoundKey();
+		if (k.isEmpty()) k = gui.i18nFormat("label.cpm.key_unbound");
+		Checkbox render = new Controls.KSwitch(gui, gui.i18nFormat("button.cpm.render_models", k));
+		render.setBounds(new Box(x, y, w, 20));
+		render.setSelected(Player.isEnableRendering());
+		render.setAction(() -> {
+			boolean v = !render.isSelected();
+			render.setSelected(v);
+			Player.setEnableRendering(v);
+		});
+		p.addElement(render);
+	}
+
+	private void propertiesButton(Panel p, ServerStatus status, int x, int y, int w) {
+		Button props = button(p, gui.i18nFormat("button.cpm.modelProperties"), x, y, w, () -> MinecraftClientAccess.get().openGui(ModelPropertiesGui::new));
+		if (status != ServerStatus.INSTALLED || !MinecraftClientAccess.get().getNetHandler().hasServerCap(ServerCaps.GESTURES)) {
+			props.setEnabled(false);
+			props.setTooltip(new Tooltip(frame, gui.i18nFormat("label.cpm.feature_unavailable")));
+		}
+	}
+
+	private void modelsButton(Panel p, ServerStatus status, int x, int y, int w) {
+		Button skin = button(p, gui.i18nFormat("button.cpm.models"), x, y, w, () -> MinecraftClientAccess.get().openGui(ModelsGui::new));
+		if (status != ServerStatus.INSTALLED) {
+			skin.setEnabled(false);
+			skin.setTooltip(new Tooltip(frame, gui.i18nFormat("label.cpm.feature_unavailable")));
+		}
 	}
 
 	private void card(AbstractGestureButtonData d, Box b, boolean hot) {
@@ -254,55 +464,22 @@ public class KMenu {
 	/** Os mesmos botoes do menu original, cada grupo onde o jogador quiser. */
 	private void buildTools(Panel p, int w, int h, ServerStatus status) {
 		Panel t = group(p, layout.tools, TOOLS_W, TOOLS_H, w, h);
-		button(t, gui.i18nFormat("button.cpm.anim_reset_gesture"), 6, 6, 100, () -> {
-			MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine().clearGesture(def);
-			dirty = true;
-		});
-		button(t, gui.i18nFormat("button.cpm.anim_reset_pose"), 110, 6, 100, () -> {
-			MinecraftClientAccess.get().getPlayerRenderManager().getAnimationEngine().clearCustomPose(def);
-			dirty = true;
-		});
-		Checkbox names = new Controls.KSwitch(gui, gui.i18nFormat("button.cpm.render_name"));
-		names.setBounds(new Box(214, 6, 100, 20));
-		names.setSelected(Player.isEnableNames());
-		names.setAction(() -> {
-			boolean v = !names.isSelected();
-			names.setSelected(v);
-			Player.setEnableNames(v);
-		});
-		t.addElement(names);
+		button(t, gui.i18nFormat("button.cpm.anim_reset_gesture"), 6, 6, 100, this::resetGesture);
+		button(t, gui.i18nFormat("button.cpm.anim_reset_pose"), 110, 6, 100, this::resetPose);
+		namesSwitch(t, 214, 6, 100);
 		button(t, "Editar menu", 320, 6, 86, () -> { editing = true; dirty = true; });
 
 		Panel s = group(p, layout.side, SIDE_W, SIDE_H, w, h);
-		Button props = button(s, gui.i18nFormat("button.cpm.modelProperties"), 6, 6, 160, () -> MinecraftClientAccess.get().openGui(ModelPropertiesGui::new));
-		if (status != ServerStatus.INSTALLED || !MinecraftClientAccess.get().getNetHandler().hasServerCap(ServerCaps.GESTURES)) {
-			props.setEnabled(false);
-			props.setTooltip(new Tooltip(frame, gui.i18nFormat("label.cpm.feature_unavailable")));
-		}
+		propertiesButton(s, status, 6, 6, 160);
 		button(s, gui.i18nFormat("button.cpm.safetySettings"), 6, 27, 160, () -> MinecraftClientAccess.get().openGui(SettingsGui::safetySettings));
 		button(s, gui.i18nFormat("button.cpm.socialMenu"), 6, 48, 160, () -> MinecraftClientAccess.get().openGui(SocialGui::new));
 		button(s, gui.i18nFormat("button.cpm.reload_models"), 6, 69, 160, MinecraftClientAccess.get().getDefinitionLoader()::clearCache);
-		String k = "";
-		for (com.tom.cpl.gui.IKeybind kb : Keys.all()) if (kb.getName().startsWith("renderToggle")) k = kb.getBoundKey();
-		if (k.isEmpty()) k = gui.i18nFormat("label.cpm.key_unbound");
-		Checkbox render = new Controls.KSwitch(gui, gui.i18nFormat("button.cpm.render_models", k));
-		render.setBounds(new Box(6, 90, 160, 20));
-		render.setSelected(Player.isEnableRendering());
-		render.setAction(() -> {
-			boolean v = !render.isSelected();
-			render.setSelected(v);
-			Player.setEnableRendering(v);
-		});
-		s.addElement(render);
+		renderSwitch(s, 6, 90, 160);
 
 		boolean testing = TestIngameManager.isTesting();
 		int my = testing ? 48 : 6;
 		Panel m = group(p, layout.models, MODELS_W, testing ? MODELS_H : 32, w, h);
-		Button skin = button(m, gui.i18nFormat("button.cpm.models"), 6, my, 160, () -> MinecraftClientAccess.get().openGui(ModelsGui::new));
-		if (status != ServerStatus.INSTALLED) {
-			skin.setEnabled(false);
-			skin.setTooltip(new Tooltip(frame, gui.i18nFormat("label.cpm.feature_unavailable")));
-		}
+		modelsButton(m, status, 6, my, 160);
 		if (testing) {
 			button(m, gui.i18nFormat("button.cpm.open_editor"), 6, 27, 160, () -> MinecraftClientAccess.get().openGui(EditorGui::new));
 			button(m, gui.i18nFormat("button.cpm.effect.setFpHandPos"), 6, 6, 160, () -> MinecraftClientAccess.get().openGui(FirstPersonHandPosGui::new));

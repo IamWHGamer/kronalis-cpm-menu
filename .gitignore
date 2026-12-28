@@ -10,4 +10,5 @@ cls/
 tcls/
 *.png
 !res/**/*.png
+!docs/**/*.png
 cp.txt

@@ -33,6 +33,14 @@ public class KModels {
 	boolean editing;
 	/** onde o CPM tinha colocado cada coisa */
 	private final Box list0, preview0, apply0, editor0;
+	private final Scaler scaler;
+
+	/** A mesma tela e remontada a cada mudanca de tamanho; o ajuste de escala precisa sobreviver a isso. */
+	private static final java.util.Map<Frame, Scaler> SCALERS = new java.util.WeakHashMap<>();
+
+	public void tick() {
+		scaler.apply(gui);
+	}
 
 	public KModels(Frame frame, Parts parts, int w, int h) {
 		this.frame = frame;
@@ -40,6 +48,9 @@ public class KModels {
 		this.p = parts;
 		this.w = w;
 		this.h = h;
+		// tela pequena: diminui a escala ate a lista e a previa terem espaco de sobra
+		this.scaler = SCALERS.computeIfAbsent(frame, f -> new Scaler());
+		scaler.plan(gui, w, h, (sw, sh) -> sw >= 640 && sh >= 360);
 		list0 = parts.list.getBounds();
 		preview0 = parts.preview.getBounds();
 		apply0 = parts.apply.getBounds();
@@ -81,8 +92,19 @@ public class KModels {
 	}
 
 	void arrange() {
+		arrange(layout.models_screen.enabled);
+		// numa janela pequena as posicoes salvas podem se sobrepor: volta para o arranjo do CPM
+		if (layout.models_screen.enabled && !editing && crowded()) arrange(false);
+	}
+
+	private boolean crowded() {
+		Box[] b = {p.list.getBounds(), p.preview.getBounds(), p.apply.getBounds(), p.editor.getBounds()};
+		for (int i = 0; i < b.length; i++) for (int j = i + 1; j < b.length; j++) if (KMenu.overlap(b[i], b[j])) return true;
+		return false;
+	}
+
+	private void arrange(boolean on) {
 		Layout.Models m = layout.models_screen;
-		boolean on = m.enabled;
 		int lw = on && m.listW > 0 ? Math.min(m.listW, w - 4) : list0.w;
 		int lh = on && m.listH > 0 ? Math.min(m.listH, h - 4) : list0.h;
 		Box l = place(on ? m.list : null, lw, lh, list0);

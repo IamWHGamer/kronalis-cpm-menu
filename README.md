@@ -1,31 +1,48 @@
+<div align="center">
+
+<img src="docs/icone.png" width="120" alt="Ícone">
+
 # Kronalis CPM Menu
 
-Mod Fabric **só de cliente** (Minecraft 1.21.4) para o Customizable Player Models (CPM). Feito e testado em jogo com o CPM 0.6.27a.
+**Os menus do Customizable Player Models, do seu jeito.**<br>
+Mod Fabric só de cliente: listas, temas e toggles personalizáveis.
 
-## Features
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.4-3c8527)
+![loader](https://img.shields.io/badge/loader-Fabric-dbb68a)
+![CPM](https://img.shields.io/badge/CPM-0.6.27a-8b6cff)
+![versão](https://img.shields.io/badge/vers%C3%A3o-1.0.3-2b7de9)
+
+[Recursos](#-features) · [Instalar](#-instalar) · [Compilar](#-compilar)
+
+</div>
+
+## ✨ Features
 - Menu de animações do CPM redesenhado: animações de "Properties" junto das animações normais.
 - Listas e posições personalizáveis: arrastar animações entre listas, esconder, renomear título.
 - Escolha de qual **animação** (não o SETUP/FINISH) cada toggle ativa, com prévia do modelo ao lado.
 - Temas de cor, título personalizável e ícones.
+- Em janela pequena, as telas do CPM diminuem a escala de GUI sozinhas (só enquanto abertas); se nem assim couber, o menu se reorganiza.
 - Tela de modelos personalizável (mover e redimensionar lista, prévia e botões).
 - Botão **Abrir player_models** na tela de modelos.
 - Reset, render e os outros ajustes originais continuam disponíveis; dá para voltar ao menu original.
 
-## Instalar
-Coloque `releases/kronalis-cpm-menu-1.0.0.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
+## 📦 Instalar
+Coloque `releases/kronalis-cpm-menu-1.0.3.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
 
-## Estrutura
+## 🗂 Estrutura
 - `src/com/kronalis/cpmmenu/` - telas, temas, layout e edição
 - `src/com/kronalis/cpmmenu/mixin/` - pontos de encaixe nas telas do CPM
 - `res/` - `fabric.mod.json`, mixins e ícone
 - `test/T.java` - teste que desenha os menus fora do jogo
 
-## Compilar
+## 🛠 Compilar
 Não usa Gradle: compila com `javac` (Java 21) contra o código-fonte do CPM. Veja `build.sh`.
 O CPM não vai junto; baixe o código dele (tom5454/CustomPlayerModels).
 
-## Como mexer
+## 🔧 Como mexer
 - Novo botão na tela de modelos: `KModels.java`.
 - Menu de animações: `KMenu.java`; modo de edição: `Editor.java`.
 - O que é salvo entre sessões: `Layout.java`; cores: `Theme.java`.
 - Os mixins usam `"required": false`, então uma versão diferente do CPM não derruba o jogo, mas pode desligar partes do menu.
+
+<div align="center"><sub>Feito por <a href="https://www.twitch.tv/its_ashiko">ItsAshiko</a></sub></div>
