@@ -23,6 +23,7 @@ import com.tom.cpm.shared.definition.ModelDefinition;
 import com.tom.cpm.shared.definition.ModelDefinition.ModelLoadingState;
 import com.tom.cpm.shared.gui.ViewportCamera;
 import com.tom.cpm.shared.gui.panel.ViewportPanelBase3d;
+import com.tom.cpm.shared.parts.anim.menu.AbstractDropdownButtonData;
 import com.tom.cpm.shared.parts.anim.menu.AbstractGestureButtonData;
 import com.tom.cpm.shared.parts.anim.menu.BoolParameterToggleButtonData;
 import com.tom.cpm.shared.parts.anim.menu.CustomPoseGestureButtonData;
@@ -35,6 +36,8 @@ public class Preview extends ViewportPanelBase3d {
 	private final ViewportCamera camera;
 	private final ModelDefinition def;
 	private AbstractGestureButtonData target;
+	/** Opcao da lista que esta sob o mouse; null = a que esta escolhida no momento. */
+	private String option;
 	private long start = System.currentTimeMillis();
 
 	public Preview(Frame frm, ModelDefinition def, ViewportCamera camera) {
@@ -44,8 +47,13 @@ public class Preview extends ViewportPanelBase3d {
 	}
 
 	public void show(AbstractGestureButtonData d) {
-		if (d != target) {
+		show(d, null);
+	}
+
+	public void show(AbstractGestureButtonData d, String opt) {
+		if (d != target || !java.util.Objects.equals(opt, option)) {
 			target = d;
+			option = opt;
 			start = System.currentTimeMillis();
 		}
 	}
@@ -69,10 +77,20 @@ public class Preview extends ViewportPanelBase3d {
 	public void draw(MouseEvent event, float partialTicks) {
 		super.draw(event, partialTicks);
 		String n = target == null ? "Passe o mouse" : target.getName();
+		if (target instanceof AbstractDropdownButtonData) {
+			String o = shownOption((AbstractDropdownButtonData) target);
+			if (!o.isEmpty()) n = o;
+		}
 		while (n.length() > 1 && gui.textWidth(n) > bounds.w - 6) n = n.substring(0, n.length() - 1);
 		gui.drawText(bounds.x + 3, bounds.y + bounds.h - 10, n, Theme.TEXT);
 		gui.drawRectangle(bounds.x, bounds.y, bounds.w, bounds.h, Theme.EDGE);
 		Theme.corners(gui, bounds.x - 1, bounds.y - 1, bounds.w + 2, bounds.h + 2, Theme.ACCENT);
+	}
+
+	private String shownOption(AbstractDropdownButtonData d) {
+		if (option != null) return option;
+		String now = d.get();
+		return now == null ? "" : now;
 	}
 
 	@Override
@@ -108,16 +126,14 @@ public class Preview extends ViewportPanelBase3d {
 			}
 		} else if (target instanceof DropdownButtonData) {
 			DropdownButtonData b = (DropdownButtonData) target;
-			// passa pelas opcoes, uma a cada 1,5 s (a primeira e "nenhuma")
-			int n = b.opts.size();
-			if (n > 1) set(data, b.parameter, 1 + (int) ((time / 1500) % (n - 1)));
+			// so a opcao sob o mouse (ou a escolhida), sem ficar trocando
+			set(data, b.parameter, Math.max(0, b.opts.indexOf(shownOption(b))));
 		} else if (target instanceof LegacyDropdownButtonData) {
-			List<Integer> ps = new ArrayList<>(((LegacyDropdownButtonData) target).parameters.values());
-			ps.removeIf(v -> v < 0);
-			if (!ps.isEmpty()) {
-				for (int v : ps) set(data, v, 0);
-				set(data, ps.get((int) ((time / 1500) % ps.size())), 1);
-			}
+			LegacyDropdownButtonData b = (LegacyDropdownButtonData) target;
+			String opt = shownOption(b);
+			b.parameters.forEach((k, v) -> {
+				if (v >= 0) set(data, v, k.equals(opt) ? 1 : 0);
+			});
 		} else if (target instanceof ValueParameterButtonData) {
 			ValueParameterButtonData b = (ValueParameterButtonData) target;
 			float k = (time % 4000) / 2000f;

@@ -14,9 +14,11 @@ import com.tom.cpl.gui.elements.Button;
 import com.tom.cpl.gui.elements.Checkbox;
 import com.tom.cpl.gui.elements.GuiElement;
 import com.tom.cpl.gui.elements.Panel;
+import com.tom.cpl.gui.elements.PopupMenu;
 import com.tom.cpl.gui.elements.ScrollPanel;
 import com.tom.cpl.gui.elements.Tooltip;
 import com.tom.cpl.math.Box;
+import com.tom.cpl.math.Vec2i;
 import com.tom.cpm.shared.MinecraftClientAccess;
 import com.tom.cpm.shared.MinecraftClientAccess.ServerStatus;
 import com.tom.cpm.shared.config.ConfigKeys;
@@ -37,6 +39,7 @@ import com.tom.cpm.shared.gui.gesture.BindingsInfoPopup;
 import com.tom.cpm.shared.gui.gesture.GestureGuiButtons;
 import com.tom.cpm.shared.gui.gesture.IGestureButton;
 import com.tom.cpm.shared.network.ServerCaps;
+import com.tom.cpm.shared.parts.anim.menu.AbstractDropdownButtonData;
 import com.tom.cpm.shared.parts.anim.menu.AbstractGestureButtonData;
 import com.tom.cpm.shared.parts.anim.menu.BoolParameterToggleButtonData;
 import com.tom.cpm.shared.parts.anim.menu.CustomPoseGestureButtonData;
@@ -48,7 +51,8 @@ public class KMenu {
 	final IGui gui;
 	Layout layout;
 	ModelDefinition def;
-	boolean editing;
+	boolean editing, coloring;
+	Cores cores;
 	private boolean dirty;
 	private Panel content;
 	private List<IGestureButton> buttons;
@@ -93,21 +97,29 @@ public class KMenu {
 		buttons.clear();
 
 		Map<String, AbstractGestureButtonData> actions = actions();
+		cores = Cores.forModel(def.getAnimations().getProfileId(), actions.keySet());
 		Set<String> props = new LinkedHashSet<>();
 		actions.forEach((k, v) -> { if (v.isProperty()) props.add(k); });
 		List<List<String>> lists = layout.resolve(new ArrayList<>(actions.keySet()), props);
-		if (!editing) scaler.plan(gui, w, h, (sw, sh) -> fitsAt(sw, sh, actions, props));
+		if (!editing && !coloring) scaler.plan(gui, w, h, (sw, sh) -> fitsAt(sw, sh, actions, props));
 		compact = !fits(lists, w, h);
 		if (compact) editing = false;
-		else if (layout.showPreview) makePreview(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
+		else if (layout.showPreview && !coloring) makePreview(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
 
 		p.addElement(new GuiElement(gui) {
 			@Override
 			public void draw(MouseEvent event, float partialTicks) {
 				gui.drawBox(0, 0, w, h, 0x6607050E);
-				if (!editing && !compact) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
+				if (!editing && !coloring && !compact) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
 			}
 		}.setBounds(new Box(0, 0, w, h)));
+
+		if (coloring) {
+			editing = false;
+			scrollers.clear();
+			p.addElement(new ColorScreen(this, actions, w, h));
+			return true;
+		}
 
 		if (editing) {
 			if (preview != null) p.addElement(preview);
@@ -195,11 +207,13 @@ public class KMenu {
 				super.draw(event, partialTicks);
 				// o controle do CPM continua cuidando do clique e das teclas; por cima vai o visual novo
 				card(d, bounds, event.isHovered(bounds));
+				if (d instanceof AbstractDropdownButtonData) dropdownColors((AbstractDropdownButtonData) d, bounds);
 			}
 
 			@Override
 			public void mouseClick(MouseEvent event) {
 				if (event.isHovered(bounds)) selected = d;
+				if (d instanceof AbstractDropdownButtonData && openOptions((AbstractDropdownButtonData) d, bounds, event)) return;
 				super.mouseClick(event);
 			}
 		};
@@ -208,6 +222,46 @@ public class KMenu {
 		tile.addElement(e);
 		inner.addElement(tile);
 		buttons.add((IGestureButton) e);
+		return true;
+	}
+
+	/** O CPM desenha o titulo e a opcao escolhida; aqui eles sao pintados por cima, no mesmo lugar. */
+	private void dropdownColors(AbstractDropdownButtonData d, Box b) {
+		int[] title = cores.get(id(d));
+		if (title != null) Cores.paint(gui, b.x, b.y, d.getName(), title, Theme.TEXT);
+		String sel = d.get();
+		if (sel == null || sel.isEmpty()) return;
+		int[] c = cores.get(ColorScreen.optionId(id(d), sel));
+		if (c != null) Cores.paint(gui, b.x + b.w / 2 - gui.textWidth(sel) / 2, b.y + 10 + (b.h - 10) / 2 - 4, sel, c, Theme.TEXT);
+	}
+
+	/** Lista propria: cada linha na sua cor, e a previa mostra a opcao que esta sob o mouse. */
+	private boolean openOptions(AbstractDropdownButtonData d, Box b, MouseEvent evt) {
+		if (evt.isConsumed() || !evt.isInBounds(new Box(b.x, b.y + 10, b.w, b.h - 10))) return false;
+		List<String> options = d.getActiveOptions();
+		PopupMenu menu = new PopupMenu(gui, frame);
+		for (String o : options) {
+			String label = o.isEmpty() ? gui.i18nFormat("label.cpm.layerNone") : o;
+			int[] c = o.isEmpty() ? null : cores.get(ColorScreen.optionId(id(d), o));
+			menu.add(new Button(gui, label, () -> {
+				d.set(o);
+				frame.valueChanged();
+				menu.close();
+				markDirty();
+			}) {
+				@Override
+				public void draw(MouseEvent event, float partialTicks) {
+					boolean hot = event.isHovered(bounds);
+					if (hot && preview != null) preview.show(d, o);
+					gui.drawBox(bounds.x, bounds.y, bounds.w, bounds.h, hot ? Theme.BRIGHT : Theme.EDGE);
+					gui.drawBox(bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2, hot ? Theme.SEL : Theme.PANEL);
+					Cores.paint(gui, bounds.x + bounds.w / 2 - gui.textWidth(label) / 2, bounds.y + bounds.h / 2 - 4, label, c, Theme.TEXT);
+				}
+			});
+		}
+		Vec2i p = evt.getPos();
+		menu.display(p.x - evt.x + b.x, p.y - evt.y + b.y + b.h, b.w);
+		evt.consume();
 		return true;
 	}
 
@@ -343,6 +397,8 @@ public class KMenu {
 		at = next.get();
 		renderSwitch(p, at[0], at[1], bw);
 		at = next.get();
+		button(p, "Cores", at[0], at[1], bw, this::openColors);
+		at = next.get();
 		Button edit = button(p, "Editar menu", at[0], at[1], bw, () -> {});
 		edit.setEnabled(false);
 		edit.setTooltip(new Tooltip(frame, "Aumente a janela para editar o menu"));
@@ -420,7 +476,7 @@ public class KMenu {
 		String bound = key == null ? null : key.bound;
 		int right = toggle ? 24 : 14;
 		int ty = b.y + b.h / 2 - (bound == null ? 4 : 9);
-		gui.drawText(b.x + 6, ty, Theme.cut(gui, d.getName(), b.w - 8 - right), usable ? Theme.TEXT : Theme.MUTED);
+		Cores.paint(gui, b.x + 6, ty, Theme.cut(gui, d.getName(), b.w - 8 - right), usable ? cores.get(id(d)) : null, usable ? Theme.TEXT : Theme.MUTED);
 		if (bound != null) gui.drawText(b.x + 6, ty + 11, Theme.cut(gui, bound, b.w - 8 - right), Theme.MUTED);
 		if (toggle) Theme.toggle(gui, b.x + b.w - 23, b.y + b.h / 2 - 5, on);
 		else Theme.play(gui, b.x + b.w - 11, b.y + b.h / 2 - 3, hot ? Theme.BRIGHT : Theme.ACCENT);
@@ -459,7 +515,7 @@ public class KMenu {
 		return g;
 	}
 
-	static final int TOOLS_W = 412, TOOLS_H = 32, SIDE_W = 172, SIDE_H = 116, MODELS_W = 172, MODELS_H = 74, BIND_W = 108, BIND_H = 32;
+	static final int TOOLS_W = 466, TOOLS_H = 32, SIDE_W = 172, SIDE_H = 116, MODELS_W = 172, MODELS_H = 74, BIND_W = 108, BIND_H = 32;
 
 	/** Os mesmos botoes do menu original, cada grupo onde o jogador quiser. */
 	private void buildTools(Panel p, int w, int h, ServerStatus status) {
@@ -467,7 +523,8 @@ public class KMenu {
 		button(t, gui.i18nFormat("button.cpm.anim_reset_gesture"), 6, 6, 100, this::resetGesture);
 		button(t, gui.i18nFormat("button.cpm.anim_reset_pose"), 110, 6, 100, this::resetPose);
 		namesSwitch(t, 214, 6, 100);
-		button(t, "Editar menu", 320, 6, 86, () -> { editing = true; dirty = true; });
+		button(t, "Cores", 320, 6, 50, this::openColors);
+		button(t, "Editar menu", 374, 6, 86, () -> { editing = true; dirty = true; });
 
 		Panel s = group(p, layout.side, SIDE_W, SIDE_H, w, h);
 		propertiesButton(s, status, 6, 6, 160);
@@ -487,6 +544,15 @@ public class KMenu {
 
 		Panel b = group(p, layout.bindings, BIND_W, BIND_H, w, h);
 		button(b, gui.i18nFormat("button.cpm.bindingAndInfo"), 6, 6, 100, this::openBindings);
+	}
+
+	private void openColors() {
+		coloring = true;
+		dirty = true;
+	}
+
+	void confirmClear(Runnable yes) {
+		com.tom.cpl.gui.elements.ConfirmPopup.confirm(frame, "Tirar todas as cores deste modelo?", yes);
 	}
 
 	private void openBindings() {

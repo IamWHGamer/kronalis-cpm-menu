@@ -102,7 +102,7 @@ public class Layout {
 		}
 		for (Section s : sections) if (s.items == null) s.items = new ArrayList<>();
 		if (preview == null) preview = new Pos((w - previewW - 8f) / w, 0.14f);
-		if (tools == null) tools = new Pos((w / 2f - 206) / w, 30f / h);
+		if (tools == null) tools = new Pos((w / 2f - 233) / w, 30f / h);
 		if (side == null) side = new Pos((w - 174f) / w, (h - 118f) / h);
 		if (models == null) models = new Pos(0, (h - 34f) / h);
 		if (bindings == null) bindings = new Pos(4f / w, 2f / h);
