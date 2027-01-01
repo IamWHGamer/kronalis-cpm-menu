@@ -62,6 +62,7 @@ public class KMenu {
 	/** janela pequena: os blocos soltos nao cabem, entao o menu se reorganiza sozinho */
 	private boolean compact, options;
 	private final Scaler scaler = new Scaler();
+	private long loadingSince;
 	Preview preview;
 	private AbstractGestureButtonData selected, hovered;
 	private final Map<String, Integer> scroll = new LinkedHashMap<>();
@@ -92,6 +93,15 @@ public class KMenu {
 		}
 		Theme.set(layout.theme);
 		ServerStatus status = MinecraftClientAccess.get().getServerSideStatus();
+		if (layout.enabled && def != null && (def.getResolveState() == ModelLoadingState.NEW || def.getResolveState() == ModelLoadingState.RESOLVING)) {
+			// modelo carregando: espera um pouco em vez de piscar o menu original
+			if (loadingSince == 0) loadingSince = System.nanoTime();
+			if (loading()) {
+				buttons.clear();
+				background(p, w, h);
+				return true;
+			}
+		} else loadingSince = 0;
 		if (!layout.enabled || def == null || def.getResolveState() != ModelLoadingState.LOADED
 				|| status == ServerStatus.OFFLINE || status == ServerStatus.UNAVAILABLE) return false;
 		buttons.clear();
@@ -101,7 +111,12 @@ public class KMenu {
 		Set<String> props = new LinkedHashSet<>();
 		actions.forEach((k, v) -> { if (v.isProperty()) props.add(k); });
 		List<List<String>> lists = layout.resolve(new ArrayList<>(actions.keySet()), props);
-		if (!editing && !coloring) scaler.plan(gui, w, h, (sw, sh) -> fitsAt(sw, sh, actions, props));
+		if (editing) scaler.forget();
+		if (!editing && !coloring) scaler.plan(gui, w, h, new ArrayList<>(actions.keySet()), (sw, sh) -> fitsAt(sw, sh, actions, props));
+		if (!editing && !coloring && scaler.waiting()) {
+			background(p, w, h);
+			return true;
+		}
 		compact = !fits(lists, w, h);
 		if (compact) editing = false;
 		else if (layout.showPreview && !coloring) makePreview(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
@@ -138,6 +153,19 @@ public class KMenu {
 		buildTools(p, w, h, status);
 		this.buttons.forEach(IGestureButton::updateKeybinds);
 		return true;
+	}
+
+	private void background(Panel p, int w, int h) {
+		p.addElement(new GuiElement(gui) {
+			@Override
+			public void draw(MouseEvent event, float partialTicks) {
+				gui.drawBox(0, 0, w, h, 0x6607050E);
+			}
+		}.setBounds(new Box(0, 0, w, h)));
+	}
+
+	private boolean loading() {
+		return loadingSince > 0 && System.nanoTime() - loadingSince < 3_000_000_000L;
 	}
 
 	Map<String, AbstractGestureButtonData> actions() {
@@ -279,7 +307,7 @@ public class KMenu {
 	/** O menu normal caberia numa tela deste tamanho? */
 	private boolean fitsAt(int w, int h, Map<String, AbstractGestureButtonData> actions, Set<String> props) {
 		Layout current = layout;
-		layout = Layout.load(w, h, current);
+		layout = Layout.load(w, h);   // igual ao que build() fara nesse tamanho, senao a previsao erra
 		try {
 			return fits(layout.resolve(new ArrayList<>(actions.keySet()), props), w, h);
 		} finally {
@@ -288,7 +316,11 @@ public class KMenu {
 	}
 
 	public void tick() {
-		scaler.apply(gui);
+		if (scaler.apply(gui)) dirty = true;
+		if (loadingSince > 0 && !loading()) {
+			loadingSince = -1;   // demorou demais: mostra o menu original
+			dirty = true;
+		}
 	}
 
 	/** Os blocos do menu solto cabem na tela sem um passar por cima do outro? */

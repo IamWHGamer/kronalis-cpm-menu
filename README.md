@@ -10,7 +10,7 @@ Mod Fabric só de cliente: listas, temas e toggles personalizáveis.
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.4-3c8527)
 ![loader](https://img.shields.io/badge/loader-Fabric-dbb68a)
 ![CPM](https://img.shields.io/badge/CPM-0.6.27a-8b6cff)
-![versão](https://img.shields.io/badge/vers%C3%A3o-1.1.1-2b7de9)
+![versão](https://img.shields.io/badge/vers%C3%A3o-1.1.2-2b7de9)
 
 [Recursos](#-features) · [Instalar](#-instalar) · [Compilar](#-compilar)
 
@@ -29,13 +29,14 @@ Mod Fabric só de cliente: listas, temas e toggles personalizáveis.
 - Reset, render e os outros ajustes originais continuam disponíveis; dá para voltar ao menu original.
 
 ## 📦 Instalar
-Coloque `releases/kronalis-cpm-menu-1.1.1.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
+Coloque `releases/kronalis-cpm-menu-1.1.2.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
 
 ## 🗂 Estrutura
 - `src/com/kronalis/cpmmenu/` - telas, temas, layout e edição
 - `src/com/kronalis/cpmmenu/mixin/` - pontos de encaixe nas telas do CPM
 - `res/` - `fabric.mod.json`, mixins e ícone
 - `test/T.java` - teste que desenha os menus fora do jogo
+- `test/Escala.java` - simula tamanhos de janela e escalas, para o menu não ficar trocando de tamanho
 
 ## 🛠 Compilar
 Não usa Gradle: compila com `javac` (Java 21) contra o código-fonte do CPM. Veja `build.sh`.

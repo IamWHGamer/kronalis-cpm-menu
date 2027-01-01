@@ -16,9 +16,12 @@ public abstract class FrameMixin {
 		if (this instanceof ModelsScreen s && s.kronalis$models() != null) s.kronalis$models().tick();
 	}
 
-	@Inject(method = "draw(IIF)V", at = @At("HEAD"), remap = false)
+	@Inject(method = "draw(IIF)V", at = @At("HEAD"), cancellable = true, remap = false)
 	private void kronalis$before(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
-		if (this instanceof ModelsScreen s && s.kronalis$models() != null) s.kronalis$models().beforeDraw();
+		if (this instanceof ModelsScreen s && s.kronalis$models() != null) {
+			if (s.kronalis$models().waiting()) ci.cancel();
+			else s.kronalis$models().beforeDraw();
+		}
 	}
 
 	@Inject(method = "draw(IIF)V", at = @At("RETURN"), remap = false)

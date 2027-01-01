@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "kronalis_cpm_menu",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "name": "Kronalis CPM Menu",
   "description": "Menu de gestos do CPM personalizavel: listas, previa do modelo e properties juntas.",
   "authors": [
