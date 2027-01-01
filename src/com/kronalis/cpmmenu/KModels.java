@@ -55,7 +55,7 @@ public class KModels {
 		this.h = h;
 		// tela pequena: diminui a escala ate a lista e a previa terem espaco de sobra
 		this.scaler = SCALERS.computeIfAbsent(frame, f -> new Scaler());
-		scaler.plan(gui, w, h, "models", (sw, sh) -> sw >= 640 && sh >= 360);
+		scaler.plan(gui, w, h, "models", (sw, sh) -> sw >= 640 && sh >= 360, (sw, sh) -> sw >= 630 && sh >= 330);
 		list0 = parts.list.getBounds();
 		preview0 = parts.preview.getBounds();
 		apply0 = parts.apply.getBounds();

@@ -34,7 +34,7 @@ public class T {
 			if (m.isDefault()) return InvocationHandler.invokeDefault(p, m, a);
 			String n = m.getName();
 			switch (n) {
-			case "getColors": return colors; case "getStack": return stack; case "getNative": return nat; case "getFrame": return frame[0];
+			case "getScale": return 1; case "getMaxScale": return 2; case "getColors": return colors; case "getStack": return stack; case "getNative": return nat; case "getFrame": return frame[0];
 			case "textWidth": return ((String) a[0]).length() * 6;
 			case "i18nFormat": { String k = (String) a[0]; return k.substring(k.lastIndexOf('.') + 1).replace("anim_", ""); }
 			case "setupCut": { Box c = ((IGui) p).getContext().cutBox; g.setClip(c.x, c.y, c.w, c.h); return null; }
@@ -64,6 +64,7 @@ public class T {
 		Object common = proxy(MinecraftCommonAccess.class, (p, m, a) -> m.getName().equals("getConfig") ? mc : def(m));
 		for (Field f : MinecraftObjectHolder.class.getDeclaredFields()) { f.setAccessible(true); if (f.getName().equals("commonObject")) f.set(null, common); }
 		IKeybind kb = (IKeybind) proxy(IKeybind.class, (p, m, a) -> m.getReturnType() == String.class ? "" : def(m));
+		for (Field f : Class.forName("com.tom.cpm.shared.KeyBindings").getDeclaredFields()) { f.setAccessible(true); if (f.getType() == IKeybind.class) f.set(null, kb); else if (f.getType() == IKeybind[].class) Arrays.fill((IKeybind[]) f.get(null), kb); }
 		// animacoes
 		byte[] sync = new byte[40]; reg.setParams(new com.tom.cpm.shared.parts.anim.ParameterDetails(sync, new byte[0])); set(engine, "gestureData", new byte[40]);
 		int n = 2;

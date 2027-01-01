@@ -10,7 +10,7 @@ public class Escala {
 	static int opt, PW, PH; static Runnable onScale; static boolean recusa;
 	static int max(int pw, int ph) { int s = 1; while (pw / (s + 1) >= 320 && ph / (s + 1) >= 240) s++; return s; }
 	static int eff() { int m = max(PW, PH); return opt <= 0 ? m : Math.min(opt, m); }
-	static Graphics2D g; static final int W = 854, H = 480;
+	static Graphics2D g; static final int W = 1400, H = 800;
 	static Object proxy(Class<?> c, InvocationHandler h) { return Proxy.newProxyInstance(Escala.class.getClassLoader(), new Class<?>[] {c}, h); }
 	static Object def(Method m) { Class<?> r = m.getReturnType(); if (r == boolean.class) return false; if (r == int.class) return 0; if (r == float.class) return 0f; if (r == byte.class) return (byte) 0; return null; }
 	static void set(Object o, String f, Object v) throws Exception { Class<?> c = o.getClass(); while (true) try { Field x = c.getDeclaredField(f); x.setAccessible(true); x.set(o, v); return; } catch (NoSuchFieldException e) { c = c.getSuperclass(); } }
@@ -73,7 +73,7 @@ public class Escala {
 		byte[] sync = new byte[40]; reg.setParams(new com.tom.cpm.shared.parts.anim.ParameterDetails(sync, new byte[0])); set(engine, "gestureData", new byte[40]);
 		Field cf = null; for (Field f : KMenu.class.getDeclaredFields()) if (f.getName().equals("compact")) cf = f; cf.setAccessible(true); final Field compact = cf;
 		for (Field f : Class.forName("com.tom.cpm.shared.KeyBindings").getDeclaredFields()) { f.setAccessible(true); if (f.getType() == IKeybind.class) f.set(null, kb); else if (f.getType() == IKeybind[].class) Arrays.fill((IKeybind[]) f.get(null), kb); }
-		int ruins = 0, casos = 0, piscadas = 0;
+		int pequenos = 0, compactos = 0, ruins = 0, casos = 0, piscadas = 0;
 		for (int animacoes : new int[] {0, 4, 30}) {
 			AnimationRegistry r = new AnimationRegistry(); r.setParams(new com.tom.cpm.shared.parts.anim.ParameterDetails(new byte[60], new byte[0])); set(model, "animations", r);
 			for (int i = 0; i < animacoes; i++) { BoolParameterToggleButtonData d = new BoolParameterToggleButtonData(); d.setName("A" + i); d.setDef(model); d.parameter = i + 2; d.mask = 1; r.register(d); }
@@ -88,9 +88,20 @@ public class Escala {
 				for (int t = 0; t < 60; t++) { menu.refreshIfDirty(); int nEl = content.getElements().size(); String v = nEl <= 1 ? null : eff() + "/" + compact.get(menu); if (v != null && !v.equals(antes)) { vistas++; antes = v; } menu.tick(); }
 				casos++; if (trocas[0] > 3 || antes == null) { ruins++; if (ruins <= 6) System.out.println("RUIM anim=" + animacoes + " salvo=" + salvo + " " + PW + "x" + PH + " escala=" + esc + " recusa=" + rec + " trocas=" + trocas[0] + " fim=" + antes); }
 				if (vistas > 1) piscadas++;
+				if (!rec && antes != null) { int e = eff(), min = PH >= 2000 ? 4 : PH > 1100 ? 3 : PH >= 690 && PW >= 1280 ? 2 : 1; if (e < min) { pequenos++; if (pequenos < 6) System.out.println("PEQUENO anim=" + animacoes + " " + PW + "x" + PH + " escala=" + esc + " -> " + antes); } if (antes.endsWith("true") && PW >= 1280) { compactos++; if (compactos < 8) System.out.println("COMPACTO anim=" + animacoes + " salvo=" + salvo + " " + PW + "x" + PH + " escala=" + esc + " -> " + antes); } }
 			}
 		}
-		System.out.println("casos " + casos + " oscilando/vazios " + ruins + " mostrando mais de uma tela ao abrir " + piscadas);
+		// fotos: o menu do jogador em 1366x745 com a escala em 1, antes de abrir e depois
+		for (int animacoes : new int[] {12, 44}) for (boolean padrao : new boolean[] {false, true}) for (int[] tela : new int[][] {{1366, 745}, {1920, 1001}}) {
+			AnimationRegistry r = new AnimationRegistry(); r.setParams(new com.tom.cpm.shared.parts.anim.ParameterDetails(new byte[60], new byte[0])); set(model, "animations", r);
+			for (int i = 0; i < animacoes; i++) { BoolParameterToggleButtonData d = new BoolParameterToggleButtonData(); d.setName("Animacao " + i); d.setDef(model); d.parameter = i + 2; d.mask = 1; r.register(d); }
+			Layout.dir = java.nio.file.Files.createTempDirectory("lay"); PW = tela[0]; PH = tela[1]; opt = 1; recusa = false;
+			if (!padrao) { Layout l = Layout.load(1366, 745); l.sections.clear(); Layout.Section s = Layout.section("Animacoes", "normal", 309f / 1366, 160f / 745); s.cols = 3; s.width = 130; l.sections.add(s); l.tools.x = 302f / 1366; l.tools.y = 60f / 745; l.preview.x = 1185f / 1366; l.preview.y = 105f / 745; l.side.x = 1137f / 1366; l.side.y = 590f / 745; l.models.x = 0; l.models.y = 602f / 745; l.bindings.x = 15f / 1366; l.bindings.y = 16f / 745; l.title = "Menu do CPM"; l.save(); }
+			GestureGui gg = new GestureGui(gui); frame[0] = gg; set(gg, "def", model); KMenu menu = new KMenu(gg); Panel content = new Panel(gui); java.util.List<com.tom.cpm.shared.gui.gesture.IGestureButton> btns = new ArrayList<>();
+			Runnable init = () -> { int e = eff(), w = (PW + e - 1) / e, h = (PH + e - 1) / e; content.getElements().clear(); content.setBounds(new Box(0, 0, w, h)); menu.build(content, model, btns); }; onScale = init; init.run(); for (int t = 0; t < 20; t++) { menu.refreshIfDirty(); menu.tick(); }
+			int w = PW / eff(), h = PH / eff(); g.setClip(0, 0, W, H); g.setColor(new Color(0x14200f)); g.fillRect(0, 0, W, H); menu.beforeDraw(); content.draw(new MouseEvent(-9, -9, 0), 0); menu.afterDraw(); ImageIO.write(img.getSubimage(0, 0, w, h), "png", new File(System.getProperty("fotos", ".") + "/foto_" + animacoes + (padrao ? "_padrao_" : "_dele_") + PW + ".png")); System.out.println("foto " + animacoes + " " + padrao + " " + PW + " escala " + eff());
+		}
+		System.out.println("casos " + casos + " oscilando/vazios " + ruins + " mostrando mais de uma tela ao abrir " + piscadas + " pequenos demais " + pequenos + " compactos em tela grande " + compactos);
 	}
 	static Layout layoutOf(KMenu m) throws Exception { Field f = KMenu.class.getDeclaredField("layout"); f.setAccessible(true); return (Layout) f.get(m); }
 	static Panel clear(Panel p) { p.getElements().clear(); return p; }

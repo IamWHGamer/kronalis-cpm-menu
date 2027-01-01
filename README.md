@@ -10,7 +10,7 @@ Mod Fabric só de cliente: listas, temas e toggles personalizáveis.
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.4-3c8527)
 ![loader](https://img.shields.io/badge/loader-Fabric-dbb68a)
 ![CPM](https://img.shields.io/badge/CPM-0.6.27a-8b6cff)
-![versão](https://img.shields.io/badge/vers%C3%A3o-1.1.2-2b7de9)
+![versão](https://img.shields.io/badge/vers%C3%A3o-1.1.3-2b7de9)
 
 [Recursos](#-features) · [Instalar](#-instalar) · [Compilar](#-compilar)
 
@@ -23,13 +23,13 @@ Mod Fabric só de cliente: listas, temas e toggles personalizáveis.
 - Botão **Cores**: cor ou gradiente (HEX) no nome de cada toggle, animação e opção de lista, salvo por modelo só no seu computador. O modelo não é alterado.
 - Em listas como "Roupas", a prévia mostra a opção que está sob o mouse.
 - Temas de cor, título personalizável e ícones.
-- Em janela pequena, as telas do CPM diminuem a escala de GUI sozinhas (só enquanto abertas); se nem assim couber, o menu se reorganiza.
+- As telas do CPM ajustam a escala de GUI sozinhas (só enquanto abertas): aumentam quando a do jogador deixaria tudo pequeno e diminuem quando o menu não cabe na janela. Se os blocos se encostarem, cada um vai para o lugar livre mais perto.
 - Tela de modelos personalizável (mover e redimensionar lista, prévia e botões).
 - Botão **Abrir player_models** na tela de modelos.
 - Reset, render e os outros ajustes originais continuam disponíveis; dá para voltar ao menu original.
 
 ## 📦 Instalar
-Coloque `releases/kronalis-cpm-menu-1.1.2.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
+Coloque `releases/kronalis-cpm-menu-1.1.3.jar` na pasta `mods`, junto do Fabric Loader e do CPM.
 
 ## 🗂 Estrutura
 - `src/com/kronalis/cpmmenu/` - telas, temas, layout e edição

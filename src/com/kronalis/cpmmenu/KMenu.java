@@ -1,6 +1,7 @@
 package com.kronalis.cpmmenu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -112,20 +113,28 @@ public class KMenu {
 		actions.forEach((k, v) -> { if (v.isProperty()) props.add(k); });
 		List<List<String>> lists = layout.resolve(new ArrayList<>(actions.keySet()), props);
 		if (editing) scaler.forget();
-		if (!editing && !coloring) scaler.plan(gui, w, h, new ArrayList<>(actions.keySet()), (sw, sh) -> fitsAt(sw, sh, actions, props));
+		if (!editing && !coloring) scaler.plan(gui, w, h, new ArrayList<>(actions.keySet()), (sw, sh) -> fitsAt(sw, sh, actions, props, false),
+				(sw, sh) -> fitsAt(sw, sh, actions, props, true));
 		if (!editing && !coloring && scaler.waiting()) {
 			background(p, w, h);
 			return true;
 		}
-		compact = !fits(lists, w, h);
+		// do jeito que o jogador montou; se nao cabe, os blocos andam para o lugar livre mais perto
+		spots = spots(lists, w, h, false);
+		if (spots == null && (spots = spots(lists, w, h, true)) != null && editing) {
+			// editar parte do que esta na tela
+			spots.write(layout, w, h);
+			spots = natural(lists, w, h);
+		}
+		compact = spots == null;
 		if (compact) editing = false;
-		else if (layout.showPreview && !coloring) makePreview(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
+		else if (layout.showPreview && !coloring) makePreview(spots.preview);
 
 		p.addElement(new GuiElement(gui) {
 			@Override
 			public void draw(MouseEvent event, float partialTicks) {
 				gui.drawBox(0, 0, w, h, 0x6607050E);
-				if (!editing && !coloring && !compact) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
+				if (!editing && !coloring && !compact && spots.header) Theme.header(gui, layout.title, layout.icon, w / 2, 5);
 			}
 		}.setBounds(new Box(0, 0, w, h)));
 
@@ -148,9 +157,9 @@ public class KMenu {
 			this.buttons.forEach(IGestureButton::updateKeybinds);
 			return true;
 		}
-		for (int i = 0; i < layout.sections.size(); i++) buildSection(p, layout.sections.get(i), lists.get(i), actions, w, h);
+		for (int i = 0; i < layout.sections.size(); i++) buildSection(p, layout.sections.get(i), lists.get(i), actions, spots.sections[i]);
 		if (preview != null) p.addElement(preview);
-		buildTools(p, w, h, status);
+		buildTools(p, spots, status);
 		this.buttons.forEach(IGestureButton::updateKeybinds);
 		return true;
 	}
@@ -189,11 +198,9 @@ public class KMenu {
 		return new Box(x, y, bw, bh);
 	}
 
-	private void buildSection(Panel p, Layout.Section s, List<String> ids, Map<String, AbstractGestureButtonData> actions, int w, int h) {
+	private void buildSection(Panel p, Layout.Section s, List<String> ids, Map<String, AbstractGestureButtonData> actions, Box b) {
 		if (ids.isEmpty()) return;
-		int sw = sectionWidth(s);
-		int sh = Math.min(sectionHeight(s, ids.size()), h - 4);
-		Box b = clamp(s, sw, sh, w, h);
+		int sw = b.w, sh = b.h;
 		Panel box = new Panel(gui) {
 			@Override
 			public void draw(MouseEvent event, float partialTicks) {
@@ -305,11 +312,11 @@ public class KMenu {
 	}
 
 	/** O menu normal caberia numa tela deste tamanho? */
-	private boolean fitsAt(int w, int h, Map<String, AbstractGestureButtonData> actions, Set<String> props) {
+	private boolean fitsAt(int w, int h, Map<String, AbstractGestureButtonData> actions, Set<String> props, boolean pack) {
 		Layout current = layout;
 		layout = Layout.load(w, h);   // igual ao que build() fara nesse tamanho, senao a previsao erra
 		try {
-			return fits(layout.resolve(new ArrayList<>(actions.keySet()), props), w, h);
+			return spots(layout.resolve(new ArrayList<>(actions.keySet()), props), w, h, pack) != null;
 		} finally {
 			layout = current;
 		}
@@ -323,24 +330,147 @@ public class KMenu {
 		}
 	}
 
-	/** Os blocos do menu solto cabem na tela sem um passar por cima do outro? */
-	private boolean fits(List<List<String>> lists, int w, int h) {
-		List<Box> boxes = new ArrayList<>();
-		if (w < TOOLS_W || h < SIDE_H + TOOLS_H) return false;
-		if (layout.showPreview) boxes.add(clamp(layout.preview, layout.previewW, layout.previewH, w, h));
-		boxes.add(clamp(layout.tools, TOOLS_W, TOOLS_H, w, h));
-		boxes.add(clamp(layout.side, SIDE_W, SIDE_H, w, h));
-		boxes.add(clamp(layout.models, MODELS_W, TestIngameManager.isTesting() ? MODELS_H : 32, w, h));
-		boxes.add(clamp(layout.bindings, BIND_W, BIND_H, w, h));
+	/** Onde cada bloco do menu solto fica nesta tela. */
+	private static final class Spots {
+		Box preview, tools, side, models, bindings;
+		Box[] sections;
+		/** o titulo, no alto e no meio, tem lugar */
+		boolean header = true;
+
+		List<Box> all() {
+			List<Box> l = new ArrayList<>(Arrays.asList(preview, tools, side, models, bindings));
+			l.addAll(Arrays.asList(sections));
+			l.removeIf(java.util.Objects::isNull);
+			return l;
+		}
+
+		void write(Layout to, int w, int h) {
+			put(to.preview, preview, w, h);
+			put(to.tools, tools, w, h);
+			put(to.side, side, w, h);
+			put(to.models, models, w, h);
+			put(to.bindings, bindings, w, h);
+			for (int i = 0; i < sections.length; i++) put(to.sections.get(i), sections[i], w, h);
+		}
+
+		private static void put(Layout.Pos p, Box b, int w, int h) {
+			if (b == null) return;
+			p.x = b.x / (float) w;
+			p.y = b.y / (float) h;
+		}
+	}
+
+	private Spots spots;
+
+	/** Cada bloco no lugar que o jogador escolheu, mesmo que um passe por cima do outro. */
+	private Spots natural(List<List<String>> lists, int w, int h) {
+		Spots s = new Spots();
+		if (layout.showPreview) s.preview = clamp(layout.preview, layout.previewW, layout.previewH, w, h);
+		s.tools = clamp(layout.tools, TOOLS_W, TOOLS_H, w, h);
+		s.side = clamp(layout.side, SIDE_W, SIDE_H, w, h);
+		s.models = clamp(layout.models, MODELS_W, TestIngameManager.isTesting() ? MODELS_H : 32, w, h);
+		s.bindings = clamp(layout.bindings, BIND_W, BIND_H, w, h);
+		s.sections = new Box[layout.sections.size()];
+		for (int i = 0; i < s.sections.length; i++) {
+			Layout.Section x = layout.sections.get(i);
+			if (!lists.get(i).isEmpty()) s.sections[i] = clamp(x, sectionWidth(x), Math.min(sectionHeight(x, lists.get(i).size()), h - 4), w, h);
+		}
+		return s;
+	}
+
+	/** Os lugares dos blocos sem um passar por cima do outro, ou null. pack = pode tirar do lugar que o jogador escolheu. */
+	private Spots spots(List<List<String>> lists, int w, int h, boolean pack) {
+		if (w < TOOLS_W || h < SIDE_H + TOOLS_H) return null;
+		int most = 1;
 		for (int i = 0; i < layout.sections.size(); i++) {
 			Layout.Section s = layout.sections.get(i);
 			if (lists.get(i).isEmpty()) continue;
-			int sw = sectionWidth(s), sh = sectionHeight(s, lists.get(i).size());
-			if (sw > w || sh > h) return false;
-			boxes.add(clamp(s, sw, sh, w, h));
+			if (sectionWidth(s) > w || !pack && sectionHeight(s, lists.get(i).size()) > h) return null;
+			most = Math.max(most, Math.min(s.rows, (lists.get(i).size() + s.cols - 1) / s.cols));
 		}
-		for (int i = 0; i < boxes.size(); i++) for (int j = i + 1; j < boxes.size(); j++) if (overlap(boxes.get(i), boxes.get(j))) return false;
-		return true;
+		if (!pack) {
+			Spots s = natural(lists, w, h);
+			List<Box> b = s.all();
+			for (int i = 0; i < b.size(); i++) for (int j = i + 1; j < b.size(); j++) if (overlap(b.get(i), b.get(j))) return null;
+			return s;
+		}
+		// primeiro com as listas inteiras; depois com menos linhas a vista (o resto rola)
+		for (int rows = most; rows >= Math.min(3, most); rows--) for (boolean header : new boolean[] {true, false}) {
+			Spots best = null;
+			long cost = Long.MAX_VALUE;
+			for (int order = 0; order < 4; order++) {
+				Spots t = natural(lists, w, h);
+				for (Box b : t.sections) if (b != null) b.h = Math.min(b.h, TITLE + rows * (TILE_H + GAP) + GAP);
+				long c = arrange(t, order, header, w, h);
+				if (c >= 0 && c < cost) {
+					cost = c;
+					best = t;
+				}
+			}
+			if (best != null) {
+				best.header = header;
+				return best;
+			}
+		}
+		return null;
+	}
+
+	/** Poe um bloco de cada vez no lugar livre mais perto de onde ele estava; o quanto andaram, ou -1 se algum nao coube. */
+	private static long arrange(Spots s, int order, boolean header, int w, int h) {
+		List<Box> lists = Arrays.asList(s.sections), next = new ArrayList<>(), done = new ArrayList<>();
+		if (header) done.add(new Box(w / 2 - 70, 0, 140, 24));
+		next.add(s.tools);
+		switch (order) {
+			case 0 -> {
+				next.addAll(lists);
+				next.addAll(Arrays.asList(s.preview, s.side, s.models, s.bindings));
+			}
+			case 1 -> {
+				next.addAll(Arrays.asList(s.side, s.preview));
+				next.addAll(lists);
+				next.addAll(Arrays.asList(s.models, s.bindings));
+			}
+			case 2 -> {
+				next.addAll(Arrays.asList(s.bindings, s.side, s.models, s.preview));
+				next.addAll(lists);
+			}
+			default -> {
+				next.addAll(Arrays.asList(s.bindings, s.preview, s.side));
+				next.addAll(lists);
+				next.add(s.models);
+			}
+		}
+		long total = 0;
+		for (Box b : next) {
+			if (b == null) continue;
+			// um lugar bom encosta na borda da tela ou em outro bloco
+			Set<Integer> xs = new LinkedHashSet<>(Arrays.asList(b.x, 0, w - b.w)), ys = new LinkedHashSet<>(Arrays.asList(b.y, 0, h - b.h));
+			for (Box d : done) {
+				xs.add(d.x + d.w + 2);
+				xs.add(d.x - b.w - 2);
+				ys.add(d.y + d.h + 2);
+				ys.add(d.y - b.h - 2);
+			}
+			long near = Long.MAX_VALUE;
+			int bx = 0, by = 0;
+			for (int x : xs) for (int y : ys) {
+				if (x < 0 || y < 0 || x + b.w > w || y + b.h > h) continue;
+				long far = (long) (x - b.x) * (x - b.x) + (long) (y - b.y) * (y - b.y);
+				if (far >= near) continue;
+				boolean free = true;
+				for (Box d : done) free &= x >= d.x + d.w || d.x >= x + b.w || y >= d.y + d.h || d.y >= y + b.h;
+				if (!free) continue;
+				near = far;
+				bx = x;
+				by = y;
+			}
+			if (near == Long.MAX_VALUE) return -1;
+			total += near;
+			b.x = bx;
+			b.y = by;
+			done.add(b);
+		}
+		return total;
 	}
 
 	static boolean overlap(Box a, Box b) {
@@ -534,7 +664,7 @@ public class KMenu {
 		return b;
 	}
 
-	private Panel group(Panel p, Layout.Pos pos, int bw, int bh, int w, int h) {
+	private Panel group(Panel p, Box at) {
 		Panel g = new Panel(gui) {
 			@Override
 			public void draw(MouseEvent event, float partialTicks) {
@@ -542,7 +672,7 @@ public class KMenu {
 				super.draw(event, partialTicks);
 			}
 		};
-		g.setBounds(clamp(pos, bw, bh, w, h));
+		g.setBounds(at);
 		p.addElement(g);
 		return g;
 	}
@@ -550,15 +680,15 @@ public class KMenu {
 	static final int TOOLS_W = 466, TOOLS_H = 32, SIDE_W = 172, SIDE_H = 116, MODELS_W = 172, MODELS_H = 74, BIND_W = 108, BIND_H = 32;
 
 	/** Os mesmos botoes do menu original, cada grupo onde o jogador quiser. */
-	private void buildTools(Panel p, int w, int h, ServerStatus status) {
-		Panel t = group(p, layout.tools, TOOLS_W, TOOLS_H, w, h);
+	private void buildTools(Panel p, Spots at, ServerStatus status) {
+		Panel t = group(p, at.tools);
 		button(t, gui.i18nFormat("button.cpm.anim_reset_gesture"), 6, 6, 100, this::resetGesture);
 		button(t, gui.i18nFormat("button.cpm.anim_reset_pose"), 110, 6, 100, this::resetPose);
 		namesSwitch(t, 214, 6, 100);
 		button(t, "Cores", 320, 6, 50, this::openColors);
 		button(t, "Editar menu", 374, 6, 86, () -> { editing = true; dirty = true; });
 
-		Panel s = group(p, layout.side, SIDE_W, SIDE_H, w, h);
+		Panel s = group(p, at.side);
 		propertiesButton(s, status, 6, 6, 160);
 		button(s, gui.i18nFormat("button.cpm.safetySettings"), 6, 27, 160, () -> MinecraftClientAccess.get().openGui(SettingsGui::safetySettings));
 		button(s, gui.i18nFormat("button.cpm.socialMenu"), 6, 48, 160, () -> MinecraftClientAccess.get().openGui(SocialGui::new));
@@ -567,14 +697,14 @@ public class KMenu {
 
 		boolean testing = TestIngameManager.isTesting();
 		int my = testing ? 48 : 6;
-		Panel m = group(p, layout.models, MODELS_W, testing ? MODELS_H : 32, w, h);
+		Panel m = group(p, at.models);
 		modelsButton(m, status, 6, my, 160);
 		if (testing) {
 			button(m, gui.i18nFormat("button.cpm.open_editor"), 6, 27, 160, () -> MinecraftClientAccess.get().openGui(EditorGui::new));
 			button(m, gui.i18nFormat("button.cpm.effect.setFpHandPos"), 6, 6, 160, () -> MinecraftClientAccess.get().openGui(FirstPersonHandPosGui::new));
 		}
 
-		Panel b = group(p, layout.bindings, BIND_W, BIND_H, w, h);
+		Panel b = group(p, at.bindings);
 		button(b, gui.i18nFormat("button.cpm.bindingAndInfo"), 6, 6, 100, this::openBindings);
 	}
 

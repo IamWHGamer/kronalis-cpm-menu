@@ -5,8 +5,8 @@ import java.util.function.BiPredicate;
 import com.tom.cpl.gui.IGui;
 
 /**
- * Diminui a escala de GUI so enquanto uma tela do CPM esta aberta, para tudo encolher junto
- * com a janela. O proprio CPM devolve a escala do jogador quando a tela fecha.
+ * Muda a escala de GUI so enquanto uma tela do CPM esta aberta: diminui quando o menu nao cabe na janela e aumenta
+ * quando a escala do jogador deixaria tudo pequeno demais. O proprio CPM devolve a escala do jogador quando a tela fecha.
  */
 final class Scaler {
 	private static final int NONE = Integer.MIN_VALUE;
@@ -22,8 +22,18 @@ final class Scaler {
 		return option <= 0 ? max : Math.min(option, max);
 	}
 
-	/** content = o que esta no menu (se mudar, vale tentar de novo); w/h = tamanho atual da tela em pixels de GUI; fits = o menu normal cabe neste tamanho? */
-	void plan(IGui gui, int w, int h, Object content, BiPredicate<Integer, Integer> fits) {
+	/** A menor escala em que da para ler o menu sem esforco nesta janela: na de 1080 linhas, 2. */
+	static int readable(int pw, int ph) {
+		int s = Math.max(1, (int) Math.ceil(ph / 540.0 - 0.05));
+		while (s > 1 && (pw / s < 640 || ph / s < 340)) s--;
+		return s;
+	}
+
+	/**
+	 * content = o que esta no menu (se mudar, vale tentar de novo); w/h = tamanho atual da tela em pixels de GUI; fits = o menu cabe neste
+	 * tamanho do jeito que o jogador montou? packed = e reorganizando os blocos? (so vale para nao ter que ficar menor que o legivel)
+	 */
+	void plan(IGui gui, int w, int h, Object content, BiPredicate<Integer, Integer> fits, BiPredicate<Integer, Integer> packed) {
 		pending = NONE;
 		waited = 0;
 		if (off) return;
@@ -38,10 +48,12 @@ final class Scaler {
 			failedW = pw;
 			failedH = ph;
 		}
-		if (!fits.test(w, h)) failed = Math.min(failed, now);
-		int target = wanted;
-		for (int s = wanted; s >= 1; s--) {
-			if (s < failed && fits.test(w * now / s, h * now / s)) {
+		int least = Math.min(max, readable(pw, ph)), from = Math.max(wanted, least);
+		if (!fits.test(w, h) && !(now <= least && packed.test(w, h))) failed = Math.min(failed, now);
+		int target = least > 1 ? least : from;
+		for (int s = from; s >= least; s--) {
+			int sw = w * now / s, sh = h * now / s;
+			if (s < failed && (fits.test(sw, sh) || s == least && packed.test(sw, sh))) {
 				target = s;
 				break;
 			}
